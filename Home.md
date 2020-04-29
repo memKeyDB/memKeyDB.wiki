@@ -6,4 +6,6 @@ Welcome to the memKeyDB wiki!
     * 代码变更
     * 测试情况
 * 组织制度
+    * 团队成员 
     * 开发规范
+    
