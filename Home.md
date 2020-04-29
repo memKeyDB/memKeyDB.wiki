@@ -5,3 +5,5 @@ Welcome to the memKeyDB wiki!
     * [设计文档](https://github.com/memKeyDB/memKeyDB/wiki/%E4%B8%BB%E4%BB%8E%E5%85%A8%E9%87%8F%E5%90%8C%E6%AD%A5%E7%A3%81%E7%9B%98-&-%E7%BD%91%E5%8D%A1%E9%99%90%E9%80%9F)
     * 代码变更
     * 测试情况
+* [组织制度]
+    * 开发规范
