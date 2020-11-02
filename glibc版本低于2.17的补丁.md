@@ -1,2 +1,2 @@
-[0001-Use-secure_getenv-when-possible.patch](files/0001-Use-secure_getenv-when-possible.patch "0001-Use-secure_getenv-when-possible.patch") “<br>” 
+[0001-Use-secure_getenv-when-possible.patch](files/0001-Use-secure_getenv-when-possible.patch "0001-Use-secure_getenv-when-possible.patch")<br>
 [0001-append-lrt-to-FINAL_LIBS-for-linux.patch](files/0001-append-lrt-to-FINAL_LIBS-for-linux.patch "0001-append-lrt-to-FINAL_LIBS-for-linux.patch")
