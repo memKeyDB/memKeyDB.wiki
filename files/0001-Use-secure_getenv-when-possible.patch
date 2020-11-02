@@ -1,0 +1,233 @@
+From 9ed16ce8274e59b1df9d661c9fd5ac1dc843953c Mon Sep 17 00:00:00 2001
+From: michalbiesek <michal.biesek@intel.com>
+Date: Mon, 26 Oct 2020 13:37:48 +0100
+Subject: [PATCH 1/1] Use secure_getenv when possible
+
+- to allow compile on old gcc where secure_getenv is not available
+---
+ autohbw/autohbw.c                                  |  6 +++---
+ configure.ac                                       |  9 +++++++++
+ include/memkind/internal/memkind_private.h         |  2 ++
+ src/heap_manager.c                                 |  2 +-
+ src/memkind.c                                      | 13 +++++++++++--
+ src/memkind_arena.c                                |  4 ++--
+ src/memkind_bandwidth.c                            |  2 +-
+ src/memkind_log.c                                  |  3 ++-
+ test/environ_err_dax_kmem_malloc_positive_test.cpp |  2 +-
+ test/memkind_pmem_config_tests.cpp                 |  2 +-
+ test/trial_generator.cpp                           |  2 +-
+ 11 files changed, 34 insertions(+), 13 deletions(-)
+
+diff --git a/autohbw/autohbw.c b/autohbw/autohbw.c
+index 85960991..1df0a6cd 100644
+--- a/autohbw/autohbw.c
++++ b/autohbw/autohbw.c
+@@ -174,7 +174,7 @@ static void setEnvValues()
+ {
+     // STEP: Read the log level from the env variable. Do this early because
+     //       printing depends on this
+-    char *log_str = secure_getenv("AUTO_HBW_LOG");
++    char *log_str = getenv("AUTO_HBW_LOG");
+     if (log_str && strlen(log_str)) {
+         int level = atoi(log_str);
+         LogLevel = level;
+@@ -195,7 +195,7 @@ static void setEnvValues()
+     // Set the memory type allocated by this library. By default, it is
+     // MEMKIND_HBW, but we can use this library to allocate other memory
+     // types
+-    const char *memtype_str = secure_getenv("AUTO_HBW_MEM_TYPE");
++    const char *memtype_str = getenv("AUTO_HBW_MEM_TYPE");
+     if (memtype_str && strlen(memtype_str)) {
+         // Find the memkind_t using the name the user has provided in the env variable
+         memkind_t mty = get_kind_by_name(memtype_str);
+@@ -211,7 +211,7 @@ static void setEnvValues()
+     // STEP: Set the size limits (thresholds) for HBW allocation
+     //
+     // Reads the environment variable
+-    const char *size_str = secure_getenv("AUTO_HBW_SIZE");
++    const char *size_str = getenv("AUTO_HBW_SIZE");
+     if (size_str) {
+         size_t lowlim = HBWLowLimit / 1024;
+         size_t highlim = HBWHighLimit / 1024;
+diff --git a/configure.ac b/configure.ac
+index 2163e8d1..bc465e5b 100644
+--- a/configure.ac
++++ b/configure.ac
+@@ -129,6 +129,15 @@ fi
+ 
+ AC_SUBST([enable_secure])
+ 
++#============================secure_getenv===============================
++AC_CHECK_FUNC([secure_getenv],
++              [have_secure_getenv="1"],
++              [have_secure_getenv="0"]
++             )
++if test "x$have_secure_getenv" = "x1" ; then
++  AC_DEFINE([MEMKIND_HAVE_SECURE_GETENV], [], [Detect secure_getenv])
++fi
++
+ #============================tcache_max_size_class======================
+ 
+ tcache_max_size_class=12;
+diff --git a/include/memkind/internal/memkind_private.h b/include/memkind/internal/memkind_private.h
+index 5b83b7a5..6fef1c97 100644
+--- a/include/memkind/internal/memkind_private.h
++++ b/include/memkind/internal/memkind_private.h
+@@ -100,6 +100,8 @@ void memkind_init(memkind_t kind, bool check_numa);
+ 
+ void *kind_mmap(struct memkind *kind, void *addr, size_t size);
+ 
++char *memkind_get_env(const char *name);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/src/heap_manager.c b/src/heap_manager.c
+index 70139e23..ad3d2c2a 100644
+--- a/src/heap_manager.c
++++ b/src/heap_manager.c
+@@ -49,7 +49,7 @@ static struct heap_manager_ops tbb_heap_manager_g = {
+ static void set_heap_manager()
+ {
+     heap_manager_g = &arena_heap_manager_g;
+-    const char *env = secure_getenv("MEMKIND_HEAP_MANAGER");
++    const char *env = memkind_get_env("MEMKIND_HEAP_MANAGER");
+     if(env && strcmp(env, "TBB") == 0) {
+         heap_manager_g = &tbb_heap_manager_g;
+     }
+diff --git a/src/memkind.c b/src/memkind.c
+index 42686646..f2e90319 100644
+--- a/src/memkind.c
++++ b/src/memkind.c
+@@ -480,6 +480,15 @@ void memkind_init(memkind_t kind, bool check_numa)
+     }
+ }
+ 
++char *memkind_get_env(const char *name)
++{
++#ifdef MEMKIND_HAVE_SECURE_GETENV
++    return secure_getenv(name);
++#else
++    return getenv(name);
++#endif
++}
++
+ static void nop(void) {}
+ 
+ static int memkind_create(struct memkind_ops *ops, const char *name,
+@@ -549,7 +558,7 @@ exit:
+ static int memkind_use_other_heap_manager(void)
+ {
+ #ifdef MEMKIND_ENABLE_HEAP_MANAGER
+-    const char *env = secure_getenv("MEMKIND_HEAP_MANAGER");
++    const char *env = memkind_get_env("MEMKIND_HEAP_MANAGER");
+     if (env && strcmp(env, "TBB") == 0) {
+         load_tbb_symbols();
+         return 1;
+@@ -564,7 +573,7 @@ __attribute__((constructor))
+ static void memkind_construct(void)
+ {
+     if (!memkind_use_other_heap_manager()) {
+-        const char *env = secure_getenv("MEMKIND_BACKGROUND_THREAD_LIMIT");
++        const char *env = memkind_get_env("MEMKIND_BACKGROUND_THREAD_LIMIT");
+         if (env) {
+             char *end;
+             errno = 0;
+diff --git a/src/memkind_arena.c b/src/memkind_arena.c
+index b1fd0eeb..d78fba6e 100644
+--- a/src/memkind_arena.c
++++ b/src/memkind_arena.c
+@@ -72,7 +72,7 @@ MEMKIND_EXPORT int memkind_set_arena_map_len(struct memkind *kind)
+     if (kind->ops->get_arena == memkind_bijective_get_arena) {
+         kind->arena_map_len = 1;
+     } else if (kind->ops->get_arena == memkind_thread_get_arena) {
+-        char *arena_num_env = secure_getenv("MEMKIND_ARENA_NUM_PER_KIND");
++        char *arena_num_env = memkind_get_env("MEMKIND_ARENA_NUM_PER_KIND");
+ 
+         if (arena_num_env) {
+             unsigned long int arena_num_value = strtoul(arena_num_env, NULL, 10);
+@@ -113,7 +113,7 @@ bool memkind_get_hog_memory(void)
+ 
+ static void arena_config_init()
+ {
+-    const char *str = secure_getenv("MEMKIND_HOG_MEMORY");
++    const char *str = memkind_get_env("MEMKIND_HOG_MEMORY");
+     memkind_hog_memory = str && str[0] == '1';
+ 
+     arena_init_status = pthread_key_create(&tcache_key, tcache_finalize);
+diff --git a/src/memkind_bandwidth.c b/src/memkind_bandwidth.c
+index 7a89f535..39445242 100644
+--- a/src/memkind_bandwidth.c
++++ b/src/memkind_bandwidth.c
+@@ -79,7 +79,7 @@ static int bandwidth_fill_values_from_enviroment(int *bandwidth,
+ static int bandwidth_fill_nodes(int *bandwidth, fill_bandwidth_values fill,
+                                 const char *env)
+ {
+-    char *high_value_nodes_env = secure_getenv(env);
++    char *high_value_nodes_env = memkind_get_env(env);
+     if (high_value_nodes_env) {
+         log_info("Environment variable %s detected: %s.", env, high_value_nodes_env);
+         return bandwidth_fill_values_from_enviroment(bandwidth, high_value_nodes_env);
+diff --git a/src/memkind_log.c b/src/memkind_log.c
+index 5b2a9136..baecdf17 100644
+--- a/src/memkind_log.c
++++ b/src/memkind_log.c
+@@ -2,6 +2,7 @@
+ /* Copyright (C) 2016 - 2020 Intel Corporation. */
+ 
+ #include <memkind/internal/memkind_log.h>
++#include <memkind/internal/memkind_private.h>
+ 
+ #include <assert.h>
+ #include <stdio.h>
+@@ -29,7 +30,7 @@ static bool log_enabled;
+ static pthread_once_t init_once = PTHREAD_ONCE_INIT;
+ static void log_init_once(void)
+ {
+-    char *memkind_debug_env = secure_getenv("MEMKIND_DEBUG");
++    char *memkind_debug_env = memkind_get_env("MEMKIND_DEBUG");
+ 
+     if (memkind_debug_env) {
+         if(strcmp(memkind_debug_env, "1") == 0) {
+diff --git a/test/environ_err_dax_kmem_malloc_positive_test.cpp b/test/environ_err_dax_kmem_malloc_positive_test.cpp
+index 3de35fdc..d04a57dc 100644
+--- a/test/environ_err_dax_kmem_malloc_positive_test.cpp
++++ b/test/environ_err_dax_kmem_malloc_positive_test.cpp
+@@ -23,7 +23,7 @@ int main()
+     std::vector<int> closest_numa_ids;
+     int expected_numa_id = -1;
+     int returned_numa_id = -1;
+-    char *env_value_str = secure_getenv("MEMKIND_DAX_KMEM_NODES");
++    char *env_value_str = getenv("MEMKIND_DAX_KMEM_NODES");
+     int process_cpu = sched_getcpu();
+     int process_node = numa_node_of_cpu(process_cpu);
+     unsigned numa_max_id = (unsigned) numa_max_node();
+diff --git a/test/memkind_pmem_config_tests.cpp b/test/memkind_pmem_config_tests.cpp
+index cc360cf9..a0cacabb 100644
+--- a/test/memkind_pmem_config_tests.cpp
++++ b/test/memkind_pmem_config_tests.cpp
+@@ -122,7 +122,7 @@ TEST_F(MemkindConfigTests,
+     struct memkind_pmem *priv = nullptr;
+     void *temp_ptr = nullptr;
+     struct stat st;
+-    const char *str = secure_getenv("MEMKIND_HOG_MEMORY");
++    const char *str = getenv("MEMKIND_HOG_MEMORY");
+     int skip_test = str && str[0] == '1';
+     if (skip_test) {
+         GTEST_SKIP();
+diff --git a/test/trial_generator.cpp b/test/trial_generator.cpp
+index 531c6e06..19ba9978 100644
+--- a/test/trial_generator.cpp
++++ b/test/trial_generator.cpp
+@@ -265,7 +265,7 @@ void TGTest :: SetUp()
+     char *hbw_nodes_env, *endptr;
+     tgen = std::unique_ptr<TrialGenerator>(new TrialGenerator());
+ 
+-    hbw_nodes_env = secure_getenv("MEMKIND_HBW_NODES");
++    hbw_nodes_env = getenv("MEMKIND_HBW_NODES");
+     if (hbw_nodes_env) {
+         num_bandwidth = 128;
+         for (node = 0; node < num_bandwidth; node++) {
+-- 
+2.17.1
+
